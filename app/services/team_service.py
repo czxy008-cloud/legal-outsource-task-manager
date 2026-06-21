@@ -80,6 +80,7 @@ def get_team(team_id):
 def get_team_list(page=1, page_size=20, status=None, keyword=None, specialty=None):
     """
     分页查询团队列表
+    specialty: 按专业领域筛选，支持包含匹配
     """
     query = OutsourceTeam.query
 
@@ -94,11 +95,32 @@ def get_team_list(page=1, page_size=20, status=None, keyword=None, specialty=Non
             )
         )
 
-    total = query.count()
-    teams = query.order_by(OutsourceTeam.id.desc()) \
-        .offset((page - 1) * page_size) \
-        .limit(page_size) \
-        .all()
+    all_teams = query.order_by(OutsourceTeam.id.desc()).all()
+
+    if specialty:
+        filtered_teams = []
+        for team in all_teams:
+            fields = team.specialty_fields
+            if isinstance(fields, str):
+                try:
+                    fields = json.loads(fields)
+                except (json.JSONDecodeError, TypeError):
+                    fields = []
+            if not isinstance(fields, list):
+                fields = []
+            matched = False
+            for field in fields:
+                if specialty == field or specialty in field or field in specialty:
+                    matched = True
+                    break
+            if matched:
+                filtered_teams.append(team)
+        all_teams = filtered_teams
+
+    total = len(all_teams)
+    start = (page - 1) * page_size
+    end = start + page_size
+    teams = all_teams[start:end]
 
     return {
         'total': total,

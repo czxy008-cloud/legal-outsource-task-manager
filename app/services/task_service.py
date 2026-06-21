@@ -165,6 +165,7 @@ def auto_dispatch_task(task_id, assigned_by='system'):
 def manual_dispatch_task(task_id, team_id, assigned_by='admin'):
     """
     手动指定团队分发任务
+    注意：退回状态的工单，原团队负载已在退回时释放，重新分发时只需增加新团队负载
     """
     task = TaskDispatch.query.get(task_id)
     if not task:
@@ -181,10 +182,17 @@ def manual_dispatch_task(task_id, team_id, assigned_by='admin'):
         return False, '指定团队负载已满，请选择其他团队', None
 
     old_team_id = task.team_id
+    old_status = task.status
+
     if old_team_id and old_team_id != team_id:
-        old_team = OutsourceTeam.query.get(old_team_id)
-        if old_team and old_team.current_load > 0:
-            old_team.current_load -= 1
+        if old_status == TaskDispatch.STATUS_PENDING:
+            pass
+        elif old_status == TaskDispatch.STATUS_RETURNED:
+            pass
+        else:
+            old_team = OutsourceTeam.query.get(old_team_id)
+            if old_team and old_team.current_load > 0:
+                old_team.current_load -= 1
 
     task.team_id = team_id
     task.status = TaskDispatch.STATUS_DISPATCHED
@@ -201,13 +209,22 @@ def manual_dispatch_task(task_id, team_id, assigned_by='admin'):
 def submit_task(task_id):
     """
     外包团队提交工单
+    支持进行中状态提交、退回状态重新提交
     """
     task = TaskDispatch.query.get(task_id)
     if not task:
         return False, '工单不存在'
 
-    if task.status != TaskDispatch.STATUS_DISPATCHED:
+    if task.status not in (TaskDispatch.STATUS_DISPATCHED, TaskDispatch.STATUS_RETURNED):
         return False, '当前工单状态不允许提交'
+
+    if task.status == TaskDispatch.STATUS_RETURNED:
+        if task.team_id:
+            team = OutsourceTeam.query.get(task.team_id)
+            if team and team.current_load < team.max_load:
+                team.current_load += 1
+            elif team and team.current_load >= team.max_load:
+                return False, '团队负载已满，无法提交'
 
     task.status = TaskDispatch.STATUS_SUBMITTED
     task.submit_time = datetime.now()
@@ -244,16 +261,22 @@ def complete_task(task_id):
 def return_task(task_id, reason=None):
     """
     退回工单（抽检不合格或其他原因）
+    退回后释放团队负载
     """
     task = TaskDispatch.query.get(task_id)
     if not task:
         return False, '工单不存在'
 
-    if task.status not in (TaskDispatch.STATUS_SUBMITTED,):
+    if task.status not in (TaskDispatch.STATUS_SUBMITTED, TaskDispatch.STATUS_DISPATCHED):
         return False, '当前工单状态不允许退回'
 
     task.status = TaskDispatch.STATUS_RETURNED
     task.revision_count += 1
+
+    if task.team_id:
+        team = OutsourceTeam.query.get(task.team_id)
+        if team and team.current_load > 0:
+            team.current_load -= 1
 
     if reason:
         task.remark = (task.remark or '') + f'\n[退回原因] {reason} (时间: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")})'

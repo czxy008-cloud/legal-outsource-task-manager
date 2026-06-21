@@ -32,11 +32,22 @@ def get_completed_tasks_for_sampling(start_date, end_date, exclude_checked=True)
     """
     获取指定时间范围内已完成且可抽检的工单
     exclude_checked: 排除已抽检过的
+    说明: end_date会自动加1天，以包含end_date当天全天完成的工单
     """
+    if isinstance(start_date, date):
+        start_datetime = datetime.combine(start_date, datetime.min.time())
+    else:
+        start_datetime = start_date
+
+    if isinstance(end_date, date):
+        end_datetime = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
+    else:
+        end_datetime = end_date
+
     query = TaskDispatch.query.filter(
         TaskDispatch.status == TaskDispatch.STATUS_COMPLETED,
-        TaskDispatch.complete_time >= start_date,
-        TaskDispatch.complete_time <= end_date,
+        TaskDispatch.complete_time >= start_datetime,
+        TaskDispatch.complete_time < end_datetime,
     )
 
     if exclude_checked:
@@ -176,11 +187,6 @@ def submit_quality_check(check_id, check_data):
         task.status = TaskDispatch.STATUS_RETURNED
         task.revision_count += 1
         task.deduct_fee = (task.deduct_fee or Decimal('0')) + fee_deduction
-
-        if task.team_id:
-            team = OutsourceTeam.query.get(task.team_id)
-            if team:
-                team.current_load += 1
     else:
         if fee_deduction > 0:
             task.deduct_fee = (task.deduct_fee or Decimal('0')) + fee_deduction
