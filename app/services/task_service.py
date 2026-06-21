@@ -300,7 +300,7 @@ def cancel_task(task_id, reason=None):
     old_status = task.status
     task.status = TaskDispatch.STATUS_CANCELLED
 
-    if task.team_id and old_status == TaskDispatch.STATUS_DISPATCHED:
+    if task.team_id and old_status in (TaskDispatch.STATUS_DISPATCHED, TaskDispatch.STATUS_SUBMITTED):
         team = OutsourceTeam.query.get(task.team_id)
         if team and team.current_load > 0:
             team.current_load -= 1
